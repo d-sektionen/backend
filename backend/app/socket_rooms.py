@@ -10,7 +10,7 @@ from django.contrib.auth import get_user_model
 from django.contrib.contenttypes.models import ContentType
 
 from ..checkin.models import EventBase
-from ..voting.access import can_follow_meeting
+from ..voting.access import can_follow_speakers, can_follow_votes
 from ..voting.models import Meeting
 
 ROOM_PATTERN = re.compile(
@@ -42,8 +42,8 @@ def _event_doorkeepers(user, event_id):
 
 
 _ROOM_CHECKS = {
-    "meeting_votes": can_follow_meeting,
-    "meeting_speaker": can_follow_meeting,
+    "meeting_votes": can_follow_votes,
+    "meeting_speaker": can_follow_speakers,
     "meeting_attendants": _meeting_attendants,
     "event_doorkeepers": _event_doorkeepers,
 }

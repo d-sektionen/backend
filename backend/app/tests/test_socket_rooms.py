@@ -1,3 +1,5 @@
+import asyncio
+import time
 from unittest.mock import AsyncMock, patch
 
 from django.contrib.auth.models import Permission
@@ -71,6 +73,20 @@ class MayJoinMeetingRoomsTests(AuthenticatedTestCase):
         )
         self.assertTrue(may_join(user.pk, f"meeting_speaker_{self.closed.pk}"))
         self.assertTrue(may_join(user.pk, f"meeting_attendants_{self.closed.pk}"))
+
+    def test_vote_counter_sees_speakers_but_not_votes(self):
+        # voting_counter in the profile privileges is only voting.view_meeting.
+        user = UserFactory.create()
+        user.user_permissions.add(_permission("voting.view_meeting"))
+        self.assertTrue(may_join(user.pk, f"meeting_speaker_{self.closed.pk}"))
+        self.assertFalse(may_join(user.pk, f"meeting_votes_{self.closed.pk}"))
+
+    def test_vote_admin_sees_votes_but_not_speakers(self):
+        # VoteAdminViewSet reads need voting.view_vote.
+        user = UserFactory.create()
+        user.user_permissions.add(_permission("voting.view_vote"))
+        self.assertTrue(may_join(user.pk, f"meeting_votes_{self.closed.pk}"))
+        self.assertFalse(may_join(user.pk, f"meeting_speaker_{self.closed.pk}"))
 
     def test_missing_meeting_is_denied_as_admin(self):
         self.assertFalse(may_join(self.admin.pk, "meeting_votes_999999"))
@@ -182,6 +198,25 @@ class JoinHandlerTests(SimpleTestCase):
             ack = await join("sid", {"room": "meeting_votes_1"})
         self.assertEqual(ack, {"ok": True})
         authorize.assert_not_called()
+
+    async def test_room_cap_holds_for_concurrent_joins(self, rooms, session, enter):
+        entered = set()
+        rooms.side_effect = lambda sid: [sid, *entered]
+        enter.side_effect = lambda sid, room: entered.add(room)
+
+        def slow_authorize(user_id, room):
+            time.sleep(0.005)  # let the other join tasks run meanwhile
+            return True
+
+        count = MAX_ROOMS_PER_CONNECTION + 8
+        with patch("backend.app.sockets._authorize_join", slow_authorize):
+            acks = await asyncio.gather(
+                *(join("sid", {"room": f"meeting_votes_{i}"}) for i in range(count))
+            )
+        self.assertEqual(len(entered), MAX_ROOMS_PER_CONNECTION)
+        self.assertEqual(
+            sum(ack == {"ok": False, "error": "too_many_rooms"} for ack in acks), 8
+        )
 
 
 @patch("backend.app.sockets.sio.leave_room", new_callable=AsyncMock)

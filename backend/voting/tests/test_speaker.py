@@ -1,3 +1,4 @@
+from django.contrib.auth.models import Permission
 from rest_framework.test import APIClient
 
 from ...account.tests.factories import UserFactory
@@ -69,6 +70,19 @@ class SpeakerListVisibilityTest(AuthenticatedTestCase):
         client.force_authenticate(self.guest)
         response = client.get(self.url)
         self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.data), 1)
+
+    def test_list_is_shown_to_vote_counter(self):
+        # The counter page lists speakers with only voting.view_meeting.
+        counter = UserFactory.create()
+        counter.user_permissions.add(
+            Permission.objects.get(
+                content_type__app_label="voting", codename="view_meeting"
+            )
+        )
+        client = APIClient()
+        client.force_authenticate(counter)
+        response = client.get(self.url)
         self.assertEqual(len(response.data), 1)
 
     def test_list_is_shown_as_admin(self):

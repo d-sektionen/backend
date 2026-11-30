@@ -8,7 +8,7 @@ from django.shortcuts import get_object_or_404
 
 from ..app.permissions import FixedDjangoModelPermissions
 from ..account.permissions import AllowMembers
-from .access import can_follow_meeting
+from .access import can_follow_speakers
 from .permissions import OpenAttendancePermission, SpeakerRequestPermission
 
 from .models import (
@@ -120,7 +120,7 @@ class SpeakerRequestView(
             meeting_id = int(request.query_params.get("meeting_id"))
         except TypeError, ValueError:
             return Response([])
-        if not can_follow_meeting(request.user, meeting_id):
+        if not can_follow_speakers(request.user, meeting_id):
             return Response([])
         return super().list(request, *args, **kwargs)
 

@@ -2,6 +2,7 @@
 import asyncio
 import socketio
 import logging
+import weakref
 from asgiref.sync import async_to_sync
 from django.conf import settings
 
@@ -31,6 +32,18 @@ _orm_slots = asyncio.Semaphore(settings.ASGI_HTTP_CONCURRENCY)
 # The member pages join at most three rooms at once; the cap only stops abuse.
 MAX_ROOMS_PER_CONNECTION = 16
 MAX_ROOM_NAME_LENGTH = 64
+
+# python-socketio handles every event in its own task, so a burst of joins
+# would check the cap against the same snapshot. One lock per sid serializes
+# them; a lock disappears once no join holds or waits for it.
+_join_locks = weakref.WeakValueDictionary()
+
+
+def _join_lock(sid):
+    lock = _join_locks.get(sid)
+    if lock is None:
+        lock = _join_locks[sid] = asyncio.Lock()
+    return lock
 
 
 def _authenticate_socket(request):
@@ -102,6 +115,11 @@ async def join(sid, data):
     if room is None:
         return {"ok": False, "error": "invalid_room"}
 
+    async with _join_lock(sid):
+        return await _join(sid, room)
+
+
+async def _join(sid, room):
     joined = [r for r in sio.rooms(sid) if r != sid]
     if room in joined:
         return {"ok": True}
