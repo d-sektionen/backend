@@ -1,4 +1,8 @@
+from rest_framework.test import APIClient
+
+from ...account.tests.factories import UserFactory
 from ...account.tests.utils import AuthenticatedTestCase
+from ..models import SpeakerRequest
 from .factories import (
     AttendantFactory,
     MeetingFactory,
@@ -37,3 +41,42 @@ class SpeakerTest(AuthenticatedTestCase):
         )
 
         self.assertEqual(response.status_code, 400)
+
+
+class SpeakerListVisibilityTest(AuthenticatedTestCase):
+    """GET /voting/speakers/ shows a queue only to those following the meeting."""
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.meeting = MeetingFactory.create(open_attendance=False)
+        cls.guest = UserFactory.create()
+        AttendantFactory.create(meeting=cls.meeting, user=cls.guest)
+        SpeakerRequest.objects.create(meeting=cls.meeting, user=cls.guest)
+        cls.url = f"/voting/speakers/?meeting_id={cls.meeting.id}"
+
+    def test_list_is_empty_as_non_member(self):
+        response = self.non_member_client.get(self.url)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data, [])
+
+    def test_list_is_empty_as_non_attending_member(self):
+        response = self.member_client.get(self.url)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data, [])
+
+    def test_list_is_shown_to_attending_guest(self):
+        client = APIClient()
+        client.force_authenticate(self.guest)
+        response = client.get(self.url)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.data), 1)
+
+    def test_list_is_shown_as_admin(self):
+        response = self.admin_client.get(self.url)
+        self.assertEqual(len(response.data), 1)
+
+    def test_list_without_meeting_is_empty_as_admin(self):
+        for url in ("/voting/speakers/", "/voting/speakers/?meeting_id=abc"):
+            response = self.admin_client.get(url)
+            self.assertEqual(response.status_code, 200, url)
+            self.assertEqual(response.data, [], url)
