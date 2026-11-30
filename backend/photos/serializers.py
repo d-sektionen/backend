@@ -64,7 +64,8 @@ class PhotoSerializer(serializers.ModelSerializer):
         )
 
     def get_image_url(self, obj):
-        return settings.BASE_URL + reverse("photo-download", kwargs={"pk": obj.id})
+        relative_url = reverse("photo-download", kwargs={"pk": obj.id})
+        return self.context["request"].build_absolute_uri(relative_url)
 
 
 class PhotoAlbumSerializer(serializers.ModelSerializer):
