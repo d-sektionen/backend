@@ -9,9 +9,18 @@ that you use to develop with. If you are using a localhost hosted frontend you h
 
 import os
 
+from django.core.exceptions import ImproperlyConfigured
+
 from ..app.settings_shared import *
 
-SECRET_KEY = os.getenv("SECRET_KEY", "INSECURE_SECRET_KEY")
+# SECRET_KEY signs every JWT. A default here is public in this repository and
+# would let anyone sign a token for any user, so refuse to start without one.
+SECRET_KEY = os.getenv("SECRET_KEY", "")
+if not SECRET_KEY or SECRET_KEY == "INSECURE_SECRET_KEY":
+    raise ImproperlyConfigured(
+        "SECRET_KEY must be set in production, e.g. with "
+        "python -c 'import secrets; print(secrets.token_urlsafe(50))'"
+    )
 DEBUG = False
 STAGING = False
 
