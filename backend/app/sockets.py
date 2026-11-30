@@ -24,9 +24,13 @@ def _create_server():
 
 
 sio = _create_server()
-# WebSocket authentication also uses the ORM, outside Django's HTTP lifecycle.
-# Bound it separately and release its connection before accepting the socket.
-_authentication_slots = asyncio.Semaphore(settings.ASGI_HTTP_CONCURRENCY)
+# WebSocket authentication and room checks also use the ORM, outside Django's
+# HTTP lifecycle. Bound them separately and release each connection afterwards.
+_orm_slots = asyncio.Semaphore(settings.ASGI_HTTP_CONCURRENCY)
+
+# The member pages join at most three rooms at once; the cap only stops abuse.
+MAX_ROOMS_PER_CONNECTION = 16
+MAX_ROOM_NAME_LENGTH = 64
 
 
 def _authenticate_socket(request):
@@ -37,6 +41,26 @@ def _authenticate_socket(request):
         return CookieJWTAuthentication().authenticate(request)
     finally:
         connections.close_all()
+
+
+def _authorize_join(user_id, room):
+    from django.db import connections
+    from .socket_rooms import may_join
+
+    try:
+        return may_join(user_id, room)
+    finally:
+        connections.close_all()
+
+
+def _room_from(data):
+    """The room name in a join/leave payload, or None if it is malformed."""
+    if not isinstance(data, dict):
+        return None
+    room = data.get("room")
+    if not isinstance(room, str) or len(room) > MAX_ROOM_NAME_LENGTH:
+        return None
+    return room
 
 
 @sio.event
@@ -51,7 +75,7 @@ async def connect(sid, environ):
             request.COOKIES["access_token"] = cookie.split("=", 1)[1]
             break
 
-    async with _authentication_slots:
+    async with _orm_slots:
         result = await asyncio.to_thread(_authenticate_socket, request)
 
     if result is None:
@@ -70,14 +94,44 @@ async def disconnect(sid):
 
 @sio.event
 async def join(sid, data):
-    logger.debug(f"Client {sid} joining room: {data['room']}")
-    await sio.enter_room(sid, data["room"])
+    """Join a room after checking that the user may see its data.
+
+    The return value is the acknowledgement for clients that ask for one.
+    """
+    room = _room_from(data)
+    if room is None:
+        return {"ok": False, "error": "invalid_room"}
+
+    joined = [r for r in sio.rooms(sid) if r != sid]
+    if room in joined:
+        return {"ok": True}
+    if len(joined) >= MAX_ROOMS_PER_CONNECTION:
+        return {"ok": False, "error": "too_many_rooms"}
+
+    session = await sio.get_session(sid)
+    user_id = session.get("user_id")
+    allowed = False
+    if user_id is not None:
+        async with _orm_slots:
+            allowed = await asyncio.to_thread(_authorize_join, user_id, room)
+    if not allowed:
+        logger.warning("Client %s (user=%s) denied room %r", sid, user_id, room)
+        return {"ok": False, "error": "forbidden"}
+
+    logger.debug("Client %s joining room: %s", sid, room)
+    await sio.enter_room(sid, room)
+    return {"ok": True}
 
 
 @sio.event
 async def leave(sid, data):
-    logger.debug(f"Client {sid} leaving room: {data['room']}")
-    await sio.leave_room(sid, data["room"])
+    room = _room_from(data)
+    # A client's own sid room is how the server reaches it directly.
+    if room is None or room == sid:
+        return {"ok": False, "error": "invalid_room"}
+    logger.debug("Client %s leaving room: %s", sid, room)
+    await sio.leave_room(sid, room)
+    return {"ok": True}
 
 
 @sio.event

@@ -1,0 +1,202 @@
+from unittest.mock import AsyncMock, patch
+
+from django.contrib.auth.models import Permission
+from django.test import SimpleTestCase
+
+from backend.account.tests.factories import UserFactory
+from backend.account.tests.utils import AuthenticatedTestCase
+from backend.app.socket_rooms import may_join
+from backend.app.sockets import MAX_ROOMS_PER_CONNECTION, join, leave
+from backend.attendance.models import Occurrence
+from backend.voting.tests.factories import AttendantFactory, MeetingFactory
+
+
+def _permission(name):
+    app_label, codename = name.split(".")
+    return Permission.objects.get(content_type__app_label=app_label, codename=codename)
+
+
+class MayJoinMeetingRoomsTests(AuthenticatedTestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.closed = MeetingFactory.create(open_attendance=False)
+        cls.open = MeetingFactory.create(open_attendance=True)
+        cls.archived = MeetingFactory.create(open_attendance=True, archived=True)
+        cls.guest = UserFactory.create()
+        AttendantFactory.create(meeting=cls.closed, user=cls.guest)
+        AttendantFactory.create(meeting=cls.archived, user=cls.guest)
+
+    def test_closed_meeting_is_denied_as_non_member(self):
+        for kind in ("votes", "speaker", "attendants"):
+            room = f"meeting_{kind}_{self.closed.pk}"
+            self.assertFalse(may_join(self.non_member.pk, room), room)
+
+    def test_closed_meeting_is_denied_as_member(self):
+        for kind in ("votes", "speaker", "attendants"):
+            room = f"meeting_{kind}_{self.closed.pk}"
+            self.assertFalse(may_join(self.member.pk, room), room)
+
+    def test_attendant_may_follow_votes_and_speakers_but_not_attendants(self):
+        self.assertTrue(may_join(self.guest.pk, f"meeting_votes_{self.closed.pk}"))
+        self.assertTrue(may_join(self.guest.pk, f"meeting_speaker_{self.closed.pk}"))
+        self.assertFalse(
+            may_join(self.guest.pk, f"meeting_attendants_{self.closed.pk}")
+        )
+
+    def test_open_meeting_is_allowed_as_member(self):
+        self.assertTrue(may_join(self.member.pk, f"meeting_votes_{self.open.pk}"))
+        self.assertTrue(may_join(self.member.pk, f"meeting_speaker_{self.open.pk}"))
+        self.assertFalse(may_join(self.member.pk, f"meeting_attendants_{self.open.pk}"))
+
+    def test_open_meeting_is_denied_as_non_member(self):
+        self.assertFalse(may_join(self.non_member.pk, f"meeting_votes_{self.open.pk}"))
+        self.assertFalse(
+            may_join(self.non_member.pk, f"meeting_speaker_{self.open.pk}")
+        )
+
+    def test_archived_meeting_is_denied_to_attendant(self):
+        self.assertFalse(may_join(self.guest.pk, f"meeting_votes_{self.archived.pk}"))
+
+    def test_every_meeting_room_is_allowed_as_admin(self):
+        for meeting in (self.closed, self.open, self.archived):
+            for kind in ("votes", "speaker", "attendants"):
+                room = f"meeting_{kind}_{meeting.pk}"
+                self.assertTrue(may_join(self.admin.pk, room), room)
+
+    def test_meeting_admin_permissions_are_enough(self):
+        user = UserFactory.create()
+        user.user_permissions.add(
+            _permission("voting.view_meeting"),
+            _permission("voting.view_attendant"),
+        )
+        self.assertTrue(may_join(user.pk, f"meeting_speaker_{self.closed.pk}"))
+        self.assertTrue(may_join(user.pk, f"meeting_attendants_{self.closed.pk}"))
+
+    def test_missing_meeting_is_denied_as_admin(self):
+        self.assertFalse(may_join(self.admin.pk, "meeting_votes_999999"))
+
+    def test_inactive_user_is_denied(self):
+        self.guest.is_active = False
+        self.guest.save()
+        self.assertFalse(may_join(self.guest.pk, f"meeting_votes_{self.closed.pk}"))
+
+    def test_unknown_rooms_are_denied_as_admin(self):
+        for room in (
+            "",
+            "lobby",
+            "meeting_votes_",
+            "meeting_votes_abc",
+            f"meeting_votes_0{self.open.pk}",
+            f"meeting_votes_{self.open.pk} ",
+            f"meeting_votes_{self.open.pk}\n",
+            f"Meeting_votes_{self.open.pk}",
+            f"meeting_ballots_{self.open.pk}",
+            "aBcD1234efgh5678AAAA",  # another client's sid room
+        ):
+            self.assertFalse(may_join(self.admin.pk, room), repr(room))
+
+
+class MayJoinDoorkeeperRoomTests(AuthenticatedTestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.meeting = MeetingFactory.create()
+        cls.occurrence = Occurrence.objects.create(
+            name="Pub", clear_data=cls.meeting.clear_data
+        )
+
+    def test_doorkeepers_are_denied_as_member(self):
+        self.assertFalse(
+            may_join(self.member.pk, f"event_doorkeepers_{self.meeting.pk}")
+        )
+
+    def test_doorkeepers_are_allowed_as_admin(self):
+        for event in (self.meeting, self.occurrence):
+            room = f"event_doorkeepers_{event.pk}"
+            self.assertTrue(may_join(self.admin.pk, room), room)
+
+    def test_doorkeepers_need_the_event_type_permission(self):
+        user = UserFactory.create()
+        user.user_permissions.add(
+            _permission("checkin.view_doorkeeper"),
+            _permission("attendance.view_occurrence"),
+        )
+        self.assertTrue(may_join(user.pk, f"event_doorkeepers_{self.occurrence.pk}"))
+        self.assertFalse(may_join(user.pk, f"event_doorkeepers_{self.meeting.pk}"))
+
+    def test_missing_event_is_denied_as_admin(self):
+        self.assertFalse(may_join(self.admin.pk, "event_doorkeepers_999999"))
+
+
+@patch("backend.app.sockets.sio.enter_room", new_callable=AsyncMock)
+@patch(
+    "backend.app.sockets.sio.get_session",
+    new_callable=AsyncMock,
+    return_value={"user_id": 1},
+)
+@patch("backend.app.sockets.sio.rooms", return_value=["sid"])
+class JoinHandlerTests(SimpleTestCase):
+    async def test_malformed_payloads_are_rejected(self, rooms, session, enter):
+        for data in (None, "meeting_votes_1", [], {}, {"room": 1}, {"room": "m" * 65}):
+            with patch("backend.app.sockets._authorize_join") as authorize:
+                ack = await join("sid", data)
+            self.assertEqual(ack, {"ok": False, "error": "invalid_room"}, data)
+            authorize.assert_not_called()
+        enter.assert_not_called()
+
+    async def test_forbidden_room_is_not_entered(self, rooms, session, enter):
+        with patch(
+            "backend.app.sockets._authorize_join", return_value=False
+        ) as authorize:
+            ack = await join("sid", {"room": "meeting_votes_1"})
+        self.assertEqual(ack, {"ok": False, "error": "forbidden"})
+        authorize.assert_called_once_with(1, "meeting_votes_1")
+        enter.assert_not_called()
+
+    async def test_allowed_room_is_entered(self, rooms, session, enter):
+        with patch("backend.app.sockets._authorize_join", return_value=True):
+            ack = await join("sid", {"room": "meeting_votes_1"})
+        self.assertEqual(ack, {"ok": True})
+        enter.assert_awaited_once_with("sid", "meeting_votes_1")
+
+    async def test_session_without_user_is_forbidden(self, rooms, session, enter):
+        session.return_value = {}
+        with patch("backend.app.sockets._authorize_join") as authorize:
+            ack = await join("sid", {"room": "meeting_votes_1"})
+        self.assertEqual(ack, {"ok": False, "error": "forbidden"})
+        authorize.assert_not_called()
+        enter.assert_not_called()
+
+    async def test_room_count_is_capped(self, rooms, session, enter):
+        rooms.return_value = ["sid"] + [
+            f"meeting_votes_{i}" for i in range(1, MAX_ROOMS_PER_CONNECTION + 1)
+        ]
+        with patch("backend.app.sockets._authorize_join") as authorize:
+            ack = await join("sid", {"room": "meeting_speaker_1"})
+        self.assertEqual(ack, {"ok": False, "error": "too_many_rooms"})
+        authorize.assert_not_called()
+        enter.assert_not_called()
+
+    async def test_rejoining_a_room_needs_no_new_check(self, rooms, session, enter):
+        rooms.return_value = ["sid", "meeting_votes_1"]
+        with patch("backend.app.sockets._authorize_join") as authorize:
+            ack = await join("sid", {"room": "meeting_votes_1"})
+        self.assertEqual(ack, {"ok": True})
+        authorize.assert_not_called()
+
+
+@patch("backend.app.sockets.sio.leave_room", new_callable=AsyncMock)
+class LeaveHandlerTests(SimpleTestCase):
+    async def test_own_sid_room_cannot_be_left(self, leave_room):
+        ack = await leave("sid", {"room": "sid"})
+        self.assertEqual(ack, {"ok": False, "error": "invalid_room"})
+        leave_room.assert_not_called()
+
+    async def test_malformed_payload_is_rejected(self, leave_room):
+        ack = await leave("sid", None)
+        self.assertEqual(ack, {"ok": False, "error": "invalid_room"})
+        leave_room.assert_not_called()
+
+    async def test_room_is_left(self, leave_room):
+        ack = await leave("sid", {"room": "meeting_votes_1"})
+        self.assertEqual(ack, {"ok": True})
+        leave_room.assert_awaited_once_with("sid", "meeting_votes_1")
