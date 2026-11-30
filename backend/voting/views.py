@@ -8,6 +8,7 @@ from django.shortcuts import get_object_or_404
 
 from ..app.permissions import FixedDjangoModelPermissions
 from ..account.permissions import AllowMembers
+from .access import can_follow_speakers
 from .permissions import OpenAttendancePermission, SpeakerRequestPermission
 
 from .models import (
@@ -111,6 +112,17 @@ class SpeakerRequestView(
         )
         queryset = queryset.order_by("-prioritized", "id")
         return queryset
+
+    def list(self, request, *args, **kwargs):
+        # The queue names its speakers: show it only to those who follow the
+        # meeting, like VoteViewSet does with votes.
+        try:
+            meeting_id = int(request.query_params.get("meeting_id"))
+        except TypeError, ValueError:
+            return Response([])
+        if not can_follow_speakers(request.user, meeting_id):
+            return Response([])
+        return super().list(request, *args, **kwargs)
 
     def perform_create(self, serializer: SpeakerRequestSerializer):
         SpeakerRequest.objects.get_or_create(
