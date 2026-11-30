@@ -31,10 +31,17 @@ class DoorkeeperPermission(BasePermission):
         return event_meta.app_label + "." + t + "_" + event_meta.model
 
     def has_permission(self, request, view):
-        # return True
-        event_id = request.data.get("event_id")
-        if event_id is None:
+        if not (request.user and request.user.is_authenticated):
+            return False
+
+        if request.method == "GET":
+            # DoorkeeperViewSet.get_queryset filters on the query parameter,
+            # so check that one and never an event_id in a GET body.
             event_id = request.query_params.get("event_id")
+        else:
+            event_id = request.data.get("event_id")
+            if event_id is None:
+                event_id = request.query_params.get("event_id")
 
         if event_id is None:
             return (
@@ -45,8 +52,8 @@ class DoorkeeperPermission(BasePermission):
 
         try:
             event = EventBase.objects.get_subclass(pk=event_id)
-        except EventBase.DoesNotExist:
-            return True
+        except EventBase.DoesNotExist, ValueError, TypeError:
+            return False
 
         # Create permission string for subclass of event
         # It will check if a user has permission to manipulate the EventBase type instead of a Doorkeeper.
