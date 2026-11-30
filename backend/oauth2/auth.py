@@ -18,7 +18,9 @@ from .entra import LoginError, complete_login
 
 logger = logging.getLogger(__name__)
 
-LIU_ID_REGEX = re.compile(r"[a-z]{4,5}[0-9]{2,3}")
+# The whole name must be a LiU account. A LiU-ID found anywhere else in it,
+# e.g. in a guest account's own address, would log in as that LiU user.
+LIU_ID_REGEX = re.compile(r"([a-z]{4,5}[0-9]{2,3})@(?:student\.)?liu\.se")
 DEFAULT_REDIRECT = "/"
 
 
@@ -54,11 +56,9 @@ def external_auth_callback_login(request):
         return HttpResponseBadRequest(str(exc)), None
     identity_user = result["id_token_claims"]
 
-    # This should always be a liu email, but for reliability reasons no assumptions
-    # are made thus try to search for liu-id with regex.
     preferred_username = identity_user.get("preferred_username", "")
-    match = LIU_ID_REGEX.search(preferred_username)
-    liu_id = match.group() if match else None
+    match = LIU_ID_REGEX.fullmatch(preferred_username.lower())
+    liu_id = match.group(1) if match else None
 
     if not liu_id:
         logger.warning(

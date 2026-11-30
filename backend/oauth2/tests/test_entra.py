@@ -181,6 +181,39 @@ class EntraLoginTests(TestCase):
                 self.assertEqual(User.objects.count(), self.user_count)
         self.graph.assert_not_called()
 
+    def test_liu_id_inside_another_account_name_is_rejected(self):
+        for name in (
+            "abcd12@evil.example",
+            "abcd12@student.liu.se.evil.example",
+            "x.abcd12@student.liu.se",
+            "abcd12_student.liu.se#EXT#@liu.onmicrosoft.com",
+            "abcd1234@student.liu.se",
+        ):
+            with self.subTest(name=name):
+                self.begin()
+                self.msal.acquire_token_by_auth_code_flow.return_value = {
+                    "access_token": "token",
+                    "id_token_claims": {"preferred_username": name},
+                }
+                self.assertEqual(self.callback().status_code, 400)
+                self.assertEqual(User.objects.count(), self.user_count)
+        self.graph.assert_not_called()
+
+    def test_liu_accounts_log_in_as_their_liu_id(self):
+        for name, liu_id in (
+            ("abcd12@student.liu.se", "abcd12"),
+            ("ABCDE123@student.liu.se", "abcde123"),
+            ("abcde12@liu.se", "abcde12"),
+        ):
+            with self.subTest(name=name):
+                self.begin()
+                self.msal.acquire_token_by_auth_code_flow.return_value = {
+                    "access_token": "token",
+                    "id_token_claims": {"preferred_username": name},
+                }
+                self.assertEqual(self.callback().status_code, 302)
+                self.assertTrue(User.objects.filter(username=liu_id).exists())
+
     def test_pending_flow_is_not_shared_between_browser_sessions(self):
         self.begin()
         stranger = Client()
