@@ -44,6 +44,11 @@ class DoorkeeperPermission(BasePermission):
                 event_id = request.query_params.get("event_id")
 
         if event_id is None:
+            if getattr(view, "action", None) == "list":
+                # Without an event the list would span every event type, and
+                # event-type permissions could not be checked. medlem always
+                # sends event_id; a single doorkeeper is checked per object.
+                return False
             return (
                 request.user.has_perm("checkin.view_doorkeeper")
                 if request.method == "GET"

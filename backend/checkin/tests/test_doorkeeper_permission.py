@@ -69,3 +69,18 @@ class DoorkeeperPermissionTests(AuthenticatedTestCase):
         response = self.admin_client.get(URL, {"event_id": self.meeting.pk})
         self.assertEqual(response.status_code, 200)
         self.assertEqual(len(response.data), 1)
+
+    def test_list_without_event_is_denied(self):
+        for client in (self.pub_admin_client, self.admin_client):
+            self.assertEqual(client.get(URL).status_code, 403)
+
+    def test_assigned_doorkeeper_cannot_list_doorkeepers(self):
+        # Doorkeepers work through /checkin/events/; the list is for admins.
+        response = self.member_client.get(URL, {"event_id": self.meeting.pk})
+        self.assertEqual(response.status_code, 403)
+
+    def test_single_doorkeeper_needs_the_event_type_permission(self):
+        doorkeeper = Doorkeeper.objects.get(event=self.meeting)
+        url = f"{URL}{doorkeeper.pk}/"
+        self.assertEqual(self.pub_admin_client.get(url).status_code, 403)
+        self.assertEqual(self.admin_client.get(url).status_code, 200)
