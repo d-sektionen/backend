@@ -1,3 +1,5 @@
+from unittest.mock import patch
+
 from ...account.tests.utils import AuthenticatedTestCase
 from ..models import Ballot
 from .factories import (
@@ -42,6 +44,21 @@ class VotingTest(AuthenticatedTestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(Ballot.objects.filter(alternative=alternative).count(), 1)
+
+    def test_voting_does_not_publish_socket_event(self):
+        meeting = MeetingFactory.create(open_attendance=True)
+        alternative = AlternativeFactory.create(vote=meeting.current_vote)
+        AttendantFactory.create(meeting=meeting, user=self.member)
+
+        data = {"vote_id": meeting.current_vote.id, "alternative_id": alternative.id}
+        with patch("backend.voting.signals.emit_event") as emit:
+            response = self.member_client.post(
+                "/voting/made_votes/", data=data, format="json"
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(Ballot.objects.filter(alternative=alternative).count(), 1)
+        emit.assert_not_called()
 
     def test_voting_as_unattending_member(self):
         meeting = MeetingFactory.create(open_attendance=True)

@@ -20,7 +20,7 @@ from .models import (
     SpeakerRequest,
 )
 from .casting import claim_vote, lock_choice, lock_eligibility
-from .signals import batch_notifications, queue_alternative_update
+from .signals import batch_notifications
 from .serializers import (
     MeetingSerializer,
     MeetingAdminSerializer,
@@ -381,9 +381,5 @@ class MadeVoteViewSet(viewsets.ViewSet):
         # other voters, unlike incrementing a counter shared by everyone who
         # picked the same alternative.
         Ballot.objects.create(alternative_id=alternative.id)
-
-        queue_alternative_update(
-            alternative.id, alternative.text, vote_id, alternative.meeting_id
-        )
 
         return Response({"status": "ok"}, status=status.HTTP_200_OK)
