@@ -1,4 +1,5 @@
 import json
+from django.db import IntegrityError, transaction
 from .factories import UserFactory
 from .utils import AuthenticatedTestCase
 from ..models import Profile
@@ -23,16 +24,53 @@ class ProfileTest(AuthenticatedTestCase):
 
     def test_patch_own_profile(self):
         """Test that a user can PATCH update their own profile."""
+        new_card_id = "12345678901234567"
+
         response = self.member_client.patch(
             "/account/profile/me/",
-            data={"liu_card_id": self.other_member.profile.liu_card_id},
+            data={"liu_card_id": new_card_id},
             format="json",
         )
         self.assertEqual(response.status_code, 200)
         response_data = json.loads(response.content.decode("utf-8"))
-        self.assertEqual(
-            int(response_data.get("liu_card_id")), self.other_member.profile.liu_card_id
+        self.assertEqual(response_data.get("liu_card_id"), new_card_id)
+        profile = Profile.objects.get(user=self.member)
+        self.assertEqual(profile.liu_card_id, new_card_id)
+
+    def test_patch_own_profile_to_another_users_card_id(self):
+        """Test that a user cannot use a card id that belongs to another profile."""
+        other_card_id = Profile.objects.get(user=self.other_member).liu_card_id
+
+        response = self.member_client.patch(
+            "/account/profile/me/",
+            data={"liu_card_id": other_card_id},
+            format="json",
         )
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("liu_card_id", response.data)
+        self.assertNotEqual(
+            Profile.objects.get(user=self.member).liu_card_id, other_card_id
+        )
+
+    def test_clear_own_card_id(self):
+        """Test that a user can clear their own card id."""
+        response = self.member_client.patch(
+            "/account/profile/me/",
+            data={"liu_card_id": None},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertIsNone(Profile.objects.get(user=self.member).liu_card_id)
+
+    def test_empty_card_id_is_stored_as_null(self):
+        """Test that an empty card id is stored as NULL, since NULL is not unique."""
+        response = self.member_client.patch(
+            "/account/profile/me/",
+            data={"liu_card_id": ""},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertIsNone(Profile.objects.get(user=self.member).liu_card_id)
 
     def test_put_own_profile(self):
         """Test that a user can PUT update their own profile."""
@@ -47,6 +85,16 @@ class ProfileTest(AuthenticatedTestCase):
         self.assertEqual(
             int(response_data.get("liu_card_id")), self.member.profile.liu_card_id
         )
+
+    def test_put_own_profile_to_another_users_card_id(self):
+        """Test that a user cannot PUT another user's card id on their profile."""
+        response = self.member_client.put(
+            "/account/profile/me/",
+            data={"liu_card_id": self.other_member.profile.liu_card_id},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("liu_card_id", response.data)
 
     def test_delete_own_profile(self):
         """Test that a user cannot delete their own profile."""
@@ -106,6 +154,16 @@ class ProfileTest(AuthenticatedTestCase):
         self.assertEqual(response.status_code, 405)
         db_profile = Profile.objects.filter(liu_card_id=123456).first()
         self.assertIsNone(db_profile)
+
+    def test_liu_card_id_is_unique_in_database(self):
+        """Test that the database rejects duplicate card ids."""
+        other_card_id = Profile.objects.get(user=self.other_member).liu_card_id
+
+        with self.assertRaises(IntegrityError):
+            with transaction.atomic():
+                Profile.objects.filter(user=self.member).update(
+                    liu_card_id=other_card_id
+                )
 
     def test_list_all_profiles(self):
         """Test that a user can get all profiles."""
