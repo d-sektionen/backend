@@ -17,6 +17,24 @@ class PublicProfileSerializer(serializers.ModelSerializer):
 
 
 class PrivateProfileSerializer(PublicProfileSerializer):
+    liu_card_id = serializers.CharField(
+        max_length=17, required=False, allow_null=True, allow_blank=True
+    )
+
+    def validate_liu_card_id(self, value):
+        if value in (None, ""):
+            return None
+
+        queryset = Profile.objects.filter(liu_card_id=value)
+        if self.instance is not None:
+            queryset = queryset.exclude(pk=self.instance.pk)
+        if queryset.exists():
+            raise serializers.ValidationError(
+                "This LiU card id is already registered to another profile."
+            )
+
+        return value
+
     def update(self, instance, validated_data):
         # WARN: first_name and last_name is updated by ADFS on each request.
         instance.liu_card_id = validated_data.get("liu_card_id", instance.liu_card_id)

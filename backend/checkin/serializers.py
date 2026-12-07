@@ -1,4 +1,4 @@
-from django.core.exceptions import ObjectDoesNotExist
+from django.core.exceptions import MultipleObjectsReturned, ObjectDoesNotExist
 from rest_framework import serializers
 from django.contrib.auth.models import User
 
@@ -59,7 +59,7 @@ class UserIdentifierField(serializers.Field):
                 user = User.objects.get(username__iexact=identifier)
             elif identifier_type == IDTYPE_ID_TOKEN:
                 user = read_id_token(identifier)
-        except ObjectDoesNotExist:
+        except ObjectDoesNotExist, MultipleObjectsReturned:
             pass  # if exception we return none user (could be more specific)
 
         return user
