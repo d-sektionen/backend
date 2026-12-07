@@ -69,12 +69,21 @@ class VoteConcurrencyTests(TransactionTestCase):
         self.assertEqual(MadeVote.objects.filter(vote=self.vote).count(), 1)
         self.assertEqual(Ballot.objects.filter(alternative__vote=self.vote).count(), 1)
 
-    def test_casting_a_vote_does_not_publish_a_socket_event(self):
-        # Each client already knows the ballot it just cast. Broadcasting an
-        # update per vote only spams every client in the room.
-        self.publication.reset_mock()
-        self.assertEqual(self.submit(self.alternatives[0].pk), 200)
-        self.publication.assert_not_called()
+    def test_publication_runs_after_commit_and_failure_does_not_reject_vote(self):
+        observed = []
+
+        def fail_publication(event, data, room, timeout):
+            observed.append(
+                (connection.in_atomic_block, MadeVote.objects.count(), data)
+            )
+            raise RuntimeError("Redis unavailable")
+
+        self.publication.side_effect = fail_publication
+        with self.assertLogs("backend.voting.signals", level="WARNING"):
+            self.assertEqual(self.submit(self.alternatives[0].pk), 200)
+        self.assertEqual(len(observed), 1)
+        self.assertEqual(observed[0][:2], (False, 1))
+        self.assertEqual(set(observed[0][2]), {"id", "text", "vote", "meeting"})
         self.assertEqual(self.submit(self.alternatives[1].pk), 403)
         self.assertEqual(MadeVote.objects.count(), 1)
         self.assertEqual(
