@@ -14,7 +14,6 @@ class PhotoMetaPermissions(permissions.BasePermission):
 
         if request.method in permissions.SAFE_METHODS and (
             request.user.has_perm("photos.view_photo")
-            or check_membership(request.user.username)
         ):
             return True
 
@@ -45,10 +44,7 @@ class PhotoPermissions(permissions.BasePermission):
             return False
 
         # Allow viewing if member or has perms to view photo
-        if request.method == "GET" and not (
-            request.user.has_perm("photos.view_photo")
-            or check_membership(request.user.username)
-        ):
+        if request.method == "GET" and not (request.user.has_perm("photos.view_photo")):
             return False
 
         return True
