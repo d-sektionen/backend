@@ -1,7 +1,5 @@
 from rest_framework import permissions
 
-from ..membership.utils import check_membership
-
 
 class PhotoMetaPermissions(permissions.BasePermission):
     """
@@ -12,10 +10,7 @@ class PhotoMetaPermissions(permissions.BasePermission):
         if not request.user or not request.user.is_authenticated:
             return False
 
-        if request.method in permissions.SAFE_METHODS and (
-            request.user.has_perm("photos.view_photo")
-            or check_membership(request.user.username)
-        ):
+        if request.method in permissions.SAFE_METHODS:
             return True
 
         return request.user.has_perm("photos.change_photo")
@@ -45,10 +40,7 @@ class PhotoPermissions(permissions.BasePermission):
             return False
 
         # Allow viewing if member or has perms to view photo
-        if request.method == "GET" and not (
-            request.user.has_perm("photos.view_photo")
-            or check_membership(request.user.username)
-        ):
+        if request.method == "GET":
             return False
 
         return True
