@@ -2,8 +2,10 @@ import mimetypes
 import rest_framework
 from rest_framework import viewsets
 from rest_framework.decorators import action
-from django.utils.dateparse import parse_datetime
+from django.core.exceptions import SuspiciousFileOperation
 from django.http import FileResponse
+from django.utils.dateparse import parse_datetime
+from django.utils.text import get_valid_filename
 
 from .models import Photo, PhotoAlbum, PhotoTag
 from .permissions import PhotoMetaPermissions, PhotoPermissions
@@ -73,10 +75,24 @@ class PhotoViewSet(viewsets.ModelViewSet):
     def download(self, request, pk=None):
         obj = self.get_object()
 
-        filename = obj.image.name.split("/")[-1]
-        content_type = mimetypes.guess_type(filename)[0] or "application/octet-stream"
+        original_name = obj.image.name.split("/")[-1]
+        content_type = (
+            mimetypes.guess_type(original_name)[0] or "application/octet-stream"
+        )
+
+        # Name the downloaded file after the photo title, keeping the stored
+        # image's extension (the stored name is a random UUID4 hex string).
+        extension = original_name.rsplit(".", 1)[-1] if "." in original_name else ""
+        try:
+            title = get_valid_filename(obj.title)
+        except SuspiciousFileOperation:
+            title = original_name.rsplit(".", 1)[0]
+        filename = f"{title}.{extension}" if extension else title
 
         # read the full image and pass it through
         return FileResponse(
-            obj.image.open("rb"), content_type=content_type, as_attachment=True
+            obj.image.open("rb"),
+            content_type=content_type,
+            as_attachment=True,
+            filename=filename,
         )
