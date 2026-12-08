@@ -39,10 +39,6 @@ class PhotoPermissions(permissions.BasePermission):
         if request.method == "POST" and not request.user.has_perm("photos.add_photo"):
             return False
 
-        # Allow viewing if member or has perms to view photo
-        if request.method == "GET":
-            return False
-
         return True
 
     def has_object_permission(self, request, view, obj):
