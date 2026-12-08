@@ -55,4 +55,4 @@ class PhotoPermissions(permissions.BasePermission):
             return True
 
         # Write permissions are only allowed to the owner of the photo.
-        return obj.user == request.user
+        return request.user.has_perm("photos.change_photo")
