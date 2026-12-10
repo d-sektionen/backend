@@ -210,7 +210,7 @@ requires-dist = [
     { name = "redis", specifier = "==7.4.0" },
     { name = "requests", specifier = "==2.34.2" },
     { name = "uvicorn", specifier = "==0.55.0" },
-    { name = "yalexs", specifier = "==8.7.1" },
+    { name = "yalexs", specifier = "==9.2.14" },
 ]
 
 [package.metadata.requires-dev]
@@ -1415,22 +1415,23 @@ wheels = [
 
 [[package]]
 name = "yalexs"
-version = "8.7.1"
+version = "9.2.14"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "aiofiles" },
     { name = "aiohttp" },
     { name = "ciso8601" },
     { name = "freenub" },
+    { name = "propcache" },
     { name = "pyjwt" },
     { name = "python-dateutil" },
     { name = "python-socketio", extra = ["asyncio-client"] },
     { name = "requests" },
     { name = "typing-extensions" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/af/2c/31d4d80146b9ca4a521f3f51fbf018dcde8fbb825770e543788975ad41dc/yalexs-8.7.1.tar.gz", hash = "sha256:f6b61ac41069f4b614d21fffc502649b42d4a8e8c56f8471383fc2f55bfec66c", size = 39609, upload-time = "2024-09-24T00:43:14.272Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/86/da/fba6fc7068da2ba14778971b357a39cd54e42f074ae5b99e6e60f5336170/yalexs-9.2.14.tar.gz", hash = "sha256:f9bf8bb28cf2f5cf03b25b6aef7f8cdd7a0dbb20cce714f385e994a5cc343af1", size = 46081, upload-time = "2026-11-01T05:39:43.543Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/09/c0/227f6a6a1b47b2f2e93e4f21dcbb3b237fbab7ad816874e7a545488c4082/yalexs-8.7.1-py3-none-any.whl", hash = "sha256:5eab99f65d6a2a4486c6ca9cda75740ef29db5801b7f1314629bce2c2cc639a1", size = 48781, upload-time = "2024-09-24T00:43:11.492Z" },
+    { url = "https://files.pythonhosted.org/packages/60/db/abc5260b6a4d29ade183248132a20683465055f7a3128a2f803f3b7435b4/yalexs-9.2.14-py3-none-any.whl", hash = "sha256:0368150ea573ecffc962e7ba3858c728ba2d02bedecaa5717b78399143c5582a", size = 54272, upload-time = "2026-11-01T05:39:42.049Z" },
 ]
 
 [[package]]
