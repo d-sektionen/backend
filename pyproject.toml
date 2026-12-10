@@ -37,7 +37,7 @@ dev = [
 ]
 # Only needed by the production image: `uv sync --no-dev --group production`.
 production = [
-    "gunicorn==25.3.0",
+    "gunicorn==27.0.1",
 ]
 
 [tool.uv]
