@@ -19,4 +19,4 @@ class Room(StrEnum):
 
 def room_name(room: Room, object_id: int) -> str:
     """The room for one meeting or event, such as ``meeting_votes_12``."""
-    return f"{room}_{object_id}"
+    return f"{room.value}_{object_id}"
