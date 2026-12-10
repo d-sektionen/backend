@@ -1,6 +1,7 @@
 from django.db.models.signals import post_save, post_delete
 from django.dispatch import receiver
 from .models import Doorkeeper
+from backend.app.rooms import Room, room_name
 from backend.app.sockets import emit_event
 
 
@@ -27,7 +28,7 @@ def new_doorkeeper(sender, instance, created, **kwargs):
         emit_event(
             "new_doorkeeper",
             data,
-            room=f"event_doorkeepers_{instance.event.id}",
+            room=room_name(Room.EVENT_DOORKEEPERS, instance.event.id),
         )
 
 
@@ -41,5 +42,5 @@ def doorkeeper_deleted(sender, instance, **kwargs):
     emit_event(
         "delete_doorkeeper",
         data,
-        room=f"event_doorkeepers_{instance.event.id}",
+        room=room_name(Room.EVENT_DOORKEEPERS, instance.event.id),
     )
