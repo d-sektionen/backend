@@ -7,7 +7,8 @@ from django.test import SimpleTestCase
 
 from backend.account.tests.factories import UserFactory
 from backend.account.tests.utils import AuthenticatedTestCase
-from backend.app.socket_rooms import may_join
+from backend.app.rooms import Room, room_name
+from backend.app.socket_rooms import ROOM_PATTERN, _ROOM_CHECKS, may_join
 from backend.app.sockets import MAX_ROOMS_PER_CONNECTION, join, leave
 from backend.attendance.models import Occurrence
 from backend.voting.tests.factories import AttendantFactory, MeetingFactory
@@ -16,6 +17,16 @@ from backend.voting.tests.factories import AttendantFactory, MeetingFactory
 def _permission(name):
     app_label, codename = name.split(".")
     return Permission.objects.get(content_type__app_label=app_label, codename=codename)
+
+
+class RoomRegistryTests(SimpleTestCase):
+    def test_every_room_kind_has_a_permission_check(self):
+        self.assertEqual(set(Room), set(_ROOM_CHECKS))
+
+    def test_emitted_rooms_match_the_join_pattern(self):
+        for room in Room:
+            name = room_name(room, 1)
+            self.assertIsNotNone(ROOM_PATTERN.fullmatch(name), name)
 
 
 class MayJoinMeetingRoomsTests(AuthenticatedTestCase):

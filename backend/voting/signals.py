@@ -7,6 +7,7 @@ from django.db.models.signals import post_save, post_delete
 from django.dispatch import receiver
 from .models import SpeakerRequest, Attendant, Vote, Alternative
 
+from backend.app.rooms import Room, room_name
 from backend.app.sockets import emit_event
 
 logger = logging.getLogger(__name__)
@@ -55,7 +56,7 @@ def _queue_event(event, data, room):
 
 def queue_alternative_update(alternative_id, text, vote_id, meeting_id):
     data = {"id": alternative_id, "text": text, "vote": vote_id, "meeting": meeting_id}
-    room = f"meeting_votes_{meeting_id}"
+    room = room_name(Room.MEETING_VOTES, meeting_id)
     _queue_event("update_alternative", data, room)
 
 
@@ -79,14 +80,14 @@ def user_created(sender, instance, created, **kwargs):
                 "speaker": speaker,
                 "meeting_id": instance.meeting.id,
             },
-            room=f"meeting_speaker_{instance.meeting.id}",
+            room=room_name(Room.MEETING_SPEAKER, instance.meeting.id),
         )
 
 
 @receiver(post_delete, sender=SpeakerRequest)
 def speaker_request_deleted(sender, instance, **kwargs):
     data = {"speaker_request_id": instance.id, "meeting_id": instance.meeting_id}
-    room = f"meeting_speaker_{instance.meeting_id}"
+    room = room_name(Room.MEETING_SPEAKER, instance.meeting_id)
     _queue_event("delete_speaker_request", data, room)
 
 
@@ -105,14 +106,14 @@ def new_attendant(sender, instance, created, **kwargs):
             "has_voting_rights": instance.has_voting_rights,
             "meeting_id": instance.meeting_id,
         }
-        room = f"meeting_attendants_{instance.meeting_id}"
+        room = room_name(Room.MEETING_ATTENDANTS, instance.meeting_id)
         _queue_event("new_attendant", data, room)
 
 
 @receiver(post_delete, sender=Attendant)
 def attendant_deleted(sender, instance, **kwargs):
     data = {"attendant_id": instance.id, "meeting_id": instance.meeting_id}
-    room = f"meeting_attendants_{instance.meeting_id}"
+    room = room_name(Room.MEETING_ATTENDANTS, instance.meeting_id)
     _queue_event("delete_attendant", data, room)
 
 
@@ -141,7 +142,7 @@ def new_vote(sender, instance, created, **kwargs):
         emit_event(
             "new_vote",
             data,
-            room=f"meeting_votes_{instance.meeting.id}",
+            room=room_name(Room.MEETING_VOTES, instance.meeting.id),
         )
 
     elif instance.open:
@@ -166,7 +167,7 @@ def new_vote(sender, instance, created, **kwargs):
         emit_event(
             "new_vote",
             data,
-            room=f"meeting_votes_{instance.meeting.id}",
+            room=room_name(Room.MEETING_VOTES, instance.meeting.id),
         )
 
     else:
@@ -178,7 +179,7 @@ def new_vote(sender, instance, created, **kwargs):
         emit_event(
             "delete_vote",
             data,
-            room=f"meeting_votes_{instance.meeting.id}",
+            room=room_name(Room.MEETING_VOTES, instance.meeting.id),
         )
 
 
@@ -192,7 +193,7 @@ def vote_deleted(sender, instance, **kwargs):
     emit_event(
         "delete_vote",
         data,
-        room=f"meeting_votes_{instance.meeting.id}",
+        room=room_name(Room.MEETING_VOTES, instance.meeting.id),
     )
 
 
@@ -207,7 +208,7 @@ def alternative_deleted(sender, instance, **kwargs):
     emit_event(
         "delete_alternative",
         data,
-        room=f"meeting_votes_{instance.vote.meeting.id}",
+        room=room_name(Room.MEETING_VOTES, instance.vote.meeting.id),
     )
 
 
@@ -232,5 +233,5 @@ def alternative_updated(sender, instance, created, **kwargs):
         emit_event(
             "new_alternative",
             data,
-            room=f"meeting_votes_{instance.vote.meeting.id}",
+            room=room_name(Room.MEETING_VOTES, instance.vote.meeting.id),
         )

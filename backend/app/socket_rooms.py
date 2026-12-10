@@ -12,10 +12,9 @@ from django.contrib.contenttypes.models import ContentType
 from ..checkin.models import EventBase
 from ..voting.access import can_follow_speakers, can_follow_votes
 from ..voting.models import Meeting
+from .rooms import Room
 
-ROOM_PATTERN = re.compile(
-    r"(meeting_votes|meeting_speaker|meeting_attendants|event_doorkeepers)_([1-9][0-9]{0,9})"
-)
+ROOM_PATTERN = re.compile(rf"({'|'.join(map(re.escape, Room))})_([1-9][0-9]{{0,9}})")
 
 
 def _meeting_attendants(user, meeting_id):
@@ -42,10 +41,10 @@ def _event_doorkeepers(user, event_id):
 
 
 _ROOM_CHECKS = {
-    "meeting_votes": can_follow_votes,
-    "meeting_speaker": can_follow_speakers,
-    "meeting_attendants": _meeting_attendants,
-    "event_doorkeepers": _event_doorkeepers,
+    Room.MEETING_VOTES: can_follow_votes,
+    Room.MEETING_SPEAKER: can_follow_speakers,
+    Room.MEETING_ATTENDANTS: _meeting_attendants,
+    Room.EVENT_DOORKEEPERS: _event_doorkeepers,
 }
 
 
@@ -58,4 +57,8 @@ def may_join(user_id, room):
     if user is None:
         return False
     kind, object_id = match.groups()
-    return _ROOM_CHECKS[kind](user, int(object_id))
+    try:
+        room_kind = Room(kind)
+    except ValueError:
+        return False
+    return _ROOM_CHECKS[room_kind](user, int(object_id))
